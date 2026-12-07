@@ -8,6 +8,7 @@ import { calculateCarbonAndSavings } from './engine/tgoCarbonEngine';
 import {
   ALLOWED_GEMINI_MODELS,
   generateOrderId,
+  MAX_RAW_CHAT_CHARS,
   sanitizeDriverField,
 } from './engine/securityUtils';
 
@@ -244,7 +245,10 @@ export default function App() {
       });
 
       setOrders(result.orders);
-      setPiiReport(result.piiReport);
+      // Keep text PII inspector populated with current rawChat when running in image OCR mode
+      if (inputMode === 'text') {
+        setPiiReport(result.piiReport);
+      }
       setTelemetry(result.telemetry);
 
       if (result.orders.length > 0) {
@@ -254,6 +258,12 @@ export default function App() {
             ? `Gemini แกะ ${result.orders.length} จุดส่ง + จัดเส้นทางสำเร็จ`
             : `Offline Smart Fallback แกะ ${result.orders.length} จุดส่งสำเร็จ`
         );
+      } else {
+        optimizeSeqRef.current++;
+        setIsOptimizing(false);
+        setSelectedVehicleId(null);
+        setOptimization(runFleetOptimization([], activePreset.depot, fleetConfig));
+        showToast('ไม่พบรายการออเดอร์ที่เพียงพอ กรุณาระบุชื่อร้าน ย่าน และน้ำหนักอย่างน้อย 1 บรรทัด');
       }
     } finally {
       setIsExtracting(false);
@@ -269,13 +279,12 @@ export default function App() {
     const remaining = orders.filter((o) => o.id !== id);
     setOrders(remaining);
 
-    // Immediately recompute local routes so deleted customer PII vanishes from Map, Cards & Clipboard
-    optimizeSeqRef.current++;
-    setSelectedVehicleId(null);
-    setOptimization(runFleetOptimization(remaining, activePreset.depot, fleetConfig));
+    // Immediately recompute routes (synchronously purges deleted PII before async OSRM refresh)
+    // and keeps isOptimizing state consistent even if a prior OSRM request was in-flight
+    optimizeAndEnrich(remaining, activePreset.depot, fleetConfig, forceOffline);
 
-    // Purge deleted customer's PII line from rawChat & piiReport
-    if (target && rawChat) {
+    // Purge deleted customer's PII line from rawChat & piiReport when in text mode
+    if (inputMode === 'text' && target && rawChat) {
       const lines = rawChat.split(/\r?\n/);
       let removedOne = false;
       const filteredLines = lines.filter((line) => {
@@ -301,13 +310,21 @@ export default function App() {
   const handleAddQuickOrder = async (line) => {
     const pii = maskPII(line);
     const parsed = parseOrdersOffline(line, pii, false);
-    if (!parsed.length) return;
+    if (!parsed.length) {
+      showToast('ข้อความสั้นเกินไป กรุณาพิมพ์เช่น: ร้านสมชาย ดอนเมือง 200 กก. ก่อน 10:30');
+      return;
+    }
     const newOrder = {
       ...parsed[0],
       id: generateOrderId(),
     };
     const nextOrders = [...orders, newOrder];
     setOrders(nextOrders);
+    if (inputMode === 'text') {
+      const nextRaw = (rawChat ? `${rawChat}\n${line}` : line).slice(0, MAX_RAW_CHAT_CHARS);
+      setRawChat(nextRaw);
+      setPiiReport(maskPII(nextRaw));
+    }
     await optimizeAndEnrich(nextOrders, activePreset.depot, fleetConfig, forceOffline);
     showToast(`เพิ่ม "${newOrder.customerName}" (${newOrder.matchedArea}) และจัดสายใหม่แล้ว`);
   };
@@ -319,6 +336,7 @@ export default function App() {
 
   const handleSaveApiSettings = ({ apiKey: nextKey, model: nextModel, forceOffline: nextOff }) => {
     const safeModel = ALLOWED_GEMINI_MODELS.has(nextModel) ? nextModel : 'gemini-2.5-flash';
+    const offlineChanged = nextOff !== forceOffline;
     setApiKey(nextKey);
     setModel(safeModel);
     setForceOffline(nextOff);
@@ -338,9 +356,9 @@ export default function App() {
       // Ignore storage quota / privacy mode errors
     }
 
-    if (nextOff) {
-      // Unconditionally invalidate any in-flight OSRM fetch and recompute purely locally
-      optimizeAndEnrich(orders, activePreset.depot, fleetConfig, true);
+    if (nextOff || offlineChanged) {
+      // Invalidate any in-flight OSRM fetch when turning Safe Mode on, or re-enrich when turning it off
+      optimizeAndEnrich(orders, activePreset.depot, fleetConfig, nextOff);
     }
 
     showToast(
@@ -472,18 +490,21 @@ export default function App() {
         </div>
       </main>
 
-      <CarbonReportModal
-        isOpen={showReportModal}
-        onClose={() => setShowReportModal(false)}
-        preset={activePreset}
-        fleetConfig={fleetConfig}
-        optimization={optimization}
-        metrics={metrics}
-      />
+      {showReportModal && (
+        <CarbonReportModal
+          isOpen={showReportModal}
+          onClose={() => setShowReportModal(false)}
+          preset={activePreset}
+          fleetConfig={fleetConfig}
+          optimization={optimization}
+          metrics={metrics}
+        />
+      )}
 
       <GuardrailModal
         isOpen={showGuardrailModal}
         onClose={() => setShowGuardrailModal(false)}
+        preset={activePreset}
         piiReport={piiReport}
         imagePrivacy={imagePrivacy}
         telemetry={telemetry}

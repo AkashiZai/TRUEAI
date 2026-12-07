@@ -1331,6 +1331,8 @@ button {
 @media print {
   body {
     background: #ffffff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .topbar,
@@ -1351,7 +1353,12 @@ button {
   .modal-dialog {
     max-width: 100%;
     max-height: none;
+    overflow: visible !important;
     box-shadow: none;
     border: none;
+  }
+
+  .modal-body {
+    overflow: visible !important;
   }
 }

@@ -5,4 +5,19 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: './',
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'leaflet-vendor',
+              test: /node_modules[\\/]leaflet/,
+              priority: 20,
+            },
+          ],
+        },
+      },
+    },
+  },
 })

@@ -459,7 +459,7 @@ test('ADV-F06: clampFinite rejects null/empty/boolean and sanitizePlainText supp
   assert.equal(sanitizePlainText('สุขุมวิท ', { maxLen: 140, singleLine: true, trim: false }), 'สุขุมวิท ');
 });
 
-test('SEC-09: Cloudflare public/_headers enforces frame-ancestors, X-Frame-Options, HSTS, COOP, and CORP', () => {
+test('SEC-09: Cloudflare public/_headers enforces A+ headers without deprecated directives & index.html links favicon', () => {
   const headersContent = fs.readFileSync(path.join(ROOT_DIR, 'public/_headers'), 'utf8');
   assert.ok(headersContent.includes("frame-ancestors 'none'"));
   assert.ok(headersContent.includes('X-Frame-Options: DENY'));
@@ -467,6 +467,78 @@ test('SEC-09: Cloudflare public/_headers enforces frame-ancestors, X-Frame-Optio
   assert.ok(headersContent.includes('Referrer-Policy: strict-origin-when-cross-origin'));
   assert.ok(headersContent.includes('Strict-Transport-Security:'));
   assert.ok(headersContent.includes('Cross-Origin-Opener-Policy: same-origin'));
+  assert.ok(!headersContent.includes('interest-cohort'), 'Deprecated interest-cohort must be removed');
+
+  const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+  assert.ok(indexHtml.includes('href="./favicon.svg"'), 'index.html must reference custom favicon.svg');
 });
+
+test('FIX-01: City name กรุงเทพ never hijacks phone numbers as BANK while ธนาคารกรุงเทพ/ธ.กรุงเทพ still mask as BANK', () => {
+  const cityPhone = maskPII('1. ร้านเอ กรุงเทพ 089-412-8831 ส่งน้ำ 100 กก.');
+  assert.ok(cityPhone.maskedText.includes('[PHONE_01#'), 'Phone after กรุงเทพ must be masked as PHONE');
+  assert.ok(!cityPhone.maskedText.includes('[BANK_'), 'City name กรุงเทพ must not trigger BANK');
+  assert.equal(cityPhone.linePhones[0], '089-412-8831');
+
+  const bblBank = maskPII('โอนธนาคารกรุงเทพ 123-456-7890 และ ธ.กรุงเทพ 987-654-3210');
+  assert.ok(!bblBank.maskedText.includes('123-456-7890'));
+  assert.ok(!bblBank.maskedText.includes('987-654-3210'));
+  assert.equal(bblBank.vault.filter((v) => v.type === 'BANK').length, 2);
+});
+
+test('FIX-02: Polite/compound Thai words (ขอบคุณครับ, เจ้านาย) are preserved while real honorifics still mask', () => {
+  const polite = maskPII('1. ร้านบี ทองหล่อ คุณสมชาย ใจดี ขอบคุณครับ เจ้านายฝากสั่ง ติดต่อคุณเมย์ 081-775-2049');
+  assert.ok(polite.maskedText.includes('ขอบคุณครับ'), 'ขอบคุณครับ must not be corrupted');
+  assert.ok(polite.maskedText.includes('เจ้านาย'), 'เจ้านาย must not be corrupted');
+  assert.ok(!polite.maskedText.includes('สมชาย'), 'Real person name must still be masked');
+  assert.ok(!polite.maskedText.includes('ใจดี'), 'Real surname must still be masked');
+  assert.ok(!polite.maskedText.includes('คุณเมย์'), 'ติดต่อคุณเมย์ must still be masked');
+});
+
+test('FIX-03: Offline Thai NLP parses afternoon/evening time phrases and Thai digits accurately', () => {
+  const lines = [
+    '1. ศูนย์อาหารอ่อนนุช 17 เอาชุดใหญ่เหมือนเดิม ประมาณ 250 โล ส่งก่อนบ่าย 2',
+    '2. ร้านซี สีลม น้ำ 100 กก. ส่งก่อน 5 โมงเย็น โทร 081 234 5678',
+    '3. ร้านดี อโศก น้ำ ๒๐๐ กก. ส่ง ๐๙:๐๐-๑๒:๐๐ โทร ๐๘๙-๔๑๒-๘๘๓๑',
+    '4. ร้านอี สาทร น้ำ 120 กก. ส่งก่อนบ่ายโมง',
+  ].join('\n');
+
+  const report = maskPII(lines);
+  const orders = parseOrdersOffline(lines, report, false);
+
+  assert.equal(orders[0].timeStart, '08:00');
+  assert.equal(orders[0].timeEnd, '14:00');
+  assert.equal(orders[1].timeStart, '08:00');
+  assert.equal(orders[1].timeEnd, '17:00');
+  assert.equal(orders[2].weightKg, 200);
+  assert.equal(orders[2].timeStart, '09:00');
+  assert.equal(orders[2].timeEnd, '12:00');
+  assert.equal(orders[3].timeStart, '08:00');
+  assert.equal(orders[3].timeEnd, '13:00');
+});
+
+test('FIX-04: Preset 3 deterministic TGO figures match PROJECT_REPORT_ESSAY.md exactly', async () => {
+  const { DEMO_PRESETS } = await import('../src/data/demoPresets.js');
+  const bangna = DEMO_PRESETS.find((p) => p.id === 'bangna-packaging');
+  const pii = maskPII(bangna.rawChat);
+  const orders = parseOrdersOffline(bangna.rawChat, pii, false);
+  const opt = runFleetOptimization(orders, bangna.depot, bangna.fleet);
+  const metrics = calculateCarbonAndSavings({
+    ...opt.summary,
+    fuelKmPerLiter: bangna.fleet.fuelKmPerLiter,
+    dieselPricePerLiter: bangna.fleet.dieselPricePerLiter,
+  });
+
+  assert.equal(metrics.distance.beforeKm, 101.73);
+  assert.equal(metrics.distance.afterKm, 67.93);
+  assert.equal(metrics.fuel.savedCostMonth, 4462);
+  assert.equal(metrics.fuel.savedCostYear, 53539);
+  assert.equal((metrics.carbon.savedScope1Year / 1000).toFixed(2), '4.45');
+  assert.equal(metrics.carbon.treesEquivalentYear, 494);
+
+  const essay = fs.readFileSync(path.join(ROOT_DIR, 'pitch/PROJECT_REPORT_ESSAY.md'), 'utf8');
+  assert.ok(essay.includes('4,462 ฿/เดือน'));
+  assert.ok(essay.includes('4.45 ตัน/ปี'));
+});
+
 
 

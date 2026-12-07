@@ -1,13 +1,16 @@
+import { useEffect, useState } from 'react';
 import { Download, Leaf, Printer, ShieldCheck, X } from 'lucide-react';
 import { TGO_CONSTANTS } from '../engine/tgoCarbonEngine';
 import { stripPIIForExport } from '../engine/piiMasker';
 import { clampFinite } from '../engine/securityUtils';
 
-const REPORT_DATE_STR = new Date().toLocaleDateString('th-TH', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-});
+function formatThaiReportDate() {
+  return new Date().toLocaleDateString('th-TH', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
 
 export default function CarbonReportModal({
   isOpen,
@@ -17,10 +20,20 @@ export default function CarbonReportModal({
   optimization,
   metrics,
 }) {
+  const [todayStr] = useState(formatThaiReportDate);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !optimization || !metrics) return null;
 
   const { distance, fuel, carbon, fleet } = metrics;
-  const todayStr = REPORT_DATE_STR;
   const safeKmPerL = clampFinite(fleetConfig?.fuelKmPerLiter, 2, 30, 9.0);
   const safeDieselPrice = clampFinite(fleetConfig?.dieselPricePerLiter, 10, 100, 33.0);
 

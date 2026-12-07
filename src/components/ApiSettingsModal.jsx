@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyRound, ShieldAlert, Trash2, X } from 'lucide-react';
 import { ALLOWED_GEMINI_MODELS } from '../engine/securityUtils';
 
@@ -15,6 +15,15 @@ export default function ApiSettingsModal({
     ALLOWED_GEMINI_MODELS.has(model) ? model : 'gemini-2.5-flash'
   );
   const [draftForceOffline, setDraftForceOffline] = useState(forceOffline);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 

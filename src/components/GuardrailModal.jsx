@@ -6,6 +6,7 @@ import { applyVisualRedaction, REDACTION_PRESETS } from '../engine/imageRedactor
 export default function GuardrailModal({
   isOpen,
   onClose,
+  preset,
   piiReport,
   imagePrivacy,
   telemetry,
@@ -13,19 +14,32 @@ export default function GuardrailModal({
 }) {
   const [fallbackDemoPair, setFallbackDemoPair] = useState({ raw: null, redacted: null });
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   // Prepare an automatic visual redaction proof pair so Q&A always has a live Before/After image demo
   useEffect(() => {
     if (!isOpen || imagePrivacy?.raw) return;
     let cancelled = false;
-    const raw = generateSampleThaiReceiptImage();
+    const raw = generateSampleThaiReceiptImage(preset);
     const defaultBoxes = REDACTION_PRESETS[0].boxes;
-    applyVisualRedaction(raw, defaultBoxes).then((redacted) => {
-      if (!cancelled) setFallbackDemoPair({ raw, redacted });
-    });
+    applyVisualRedaction(raw, defaultBoxes)
+      .then((redacted) => {
+        if (!cancelled) setFallbackDemoPair({ raw, redacted });
+      })
+      .catch(() => {
+        if (!cancelled) setFallbackDemoPair({ raw: null, redacted: null });
+      });
     return () => {
       cancelled = true;
     };
-  }, [isOpen, imagePrivacy?.raw]);
+  }, [isOpen, imagePrivacy?.raw, preset]);
 
   if (!isOpen) return null;
 
