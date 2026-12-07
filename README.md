@@ -27,7 +27,7 @@ GreenRoute AI เปลี่ยนแชตสั่งของ LINE และ
 
 ## มาตรฐานความปลอดภัย (Security Hardening)
 
-- **Strict CSP & Referrer Policy (`index.html`):** บังคับ `script-src 'self'`, `object-src 'none'`, `referrer: no-referrer` และบันเดิล Leaflet CSS ไว้ในโปรเจกต์โดยไม่พึ่งพา CDN `unpkg.com`
+- **Strict CSP, Referrer Policy & Cloudflare A+ Headers (`index.html`, `public/_headers`, `wrangler.jsonc`):** บังคับ `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `HSTS`, `COOP`, `CORP`, `Permissions-Policy`, ใช้ `Referrer-Policy: strict-origin-when-cross-origin` ตามนโยบาย OpenStreetMap Tile Usage Policy (พร้อม `referrerPolicy: 'no-referrer'` เฉพาะคำขอ Gemini/OSRM) และบันเดิล Leaflet CSS ไว้ในโปรเจกต์โดยไม่พึ่งพา CDN `unpkg.com`
 - **No Static Bundled Keys:** เก็บ Gemini API Key ชั่วคราวเฉพาะใน `sessionStorage` ของแท็บปัจจุบัน (ล้างอัตโนมัติเมื่อปิดแท็บ) และห้ามใส่ API Key ใน `.env` ฝั่ง Frontend เพื่อป้องกัน Secret หลุดเข้า static bundle
 - **CI/CD Supply-Chain Security (`.github/workflows/deploy.yml`):** Pin GitHub Actions ด้วย Commit SHA ครบทุกตัว, แยก `permissions` น้อยที่สุดราย Job, ใช้ `persist-credentials: false`, `npm ci --ignore-scripts`, และบังคับรัน `npm run lint` + `npm run test:security` ก่อน Deploy ทุกครั้ง
 

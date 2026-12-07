@@ -18,7 +18,8 @@ import {
   REDACTION_PRESETS,
   validateUploadedImageFile,
 } from '../engine/imageRedactor';
-import { clampFinite, MAX_RAW_CHAT_CHARS } from '../engine/securityUtils';
+import { MAX_RAW_CHAT_CHARS } from '../engine/securityUtils';
+import NumericInput from './NumericInput';
 
 export default function OrderInputPanel({
   activePresetId,
@@ -130,7 +131,8 @@ export default function OrderInputPanel({
   };
 
   const handleCreateSampleReceipt = () => {
-    const dataUrl = generateSampleThaiReceiptImage();
+    const activePreset = DEMO_PRESETS.find((p) => p.id === activePresetId) || DEMO_PRESETS[0];
+    const dataUrl = generateSampleThaiReceiptImage(activePreset);
     setUploadError('');
     setRedactionPresetId('header-and-phone');
     setCustomBoxes([]);
@@ -228,7 +230,12 @@ export default function OrderInputPanel({
                 id={`preset-${preset.id}`}
                 type="button"
                 className={`preset-btn ${activePresetId === preset.id ? 'is-active' : ''}`}
-                onClick={() => onSelectPreset(preset.id)}
+                onClick={() => {
+                  setUploadError('');
+                  setCustomBoxes([]);
+                  setShowRawPreview(false);
+                  onSelectPreset(preset.id);
+                }}
               >
                 <strong>{preset.title}</strong>
                 <span>{preset.subtitle}</span>
@@ -365,13 +372,40 @@ export default function OrderInputPanel({
                       : 'ลากเมาส์บนภาพเพื่อคาดแถบดำปิดข้อมูลส่วนตัวเพิ่มก่อนส่ง Gemini Vision'
                   }
                 >
-                  <img
-                    src={showRawPreview ? rawImageDataUrl : redactedImageDataUrl || rawImageDataUrl}
-                    alt="ตัวอย่างใบส่งของ SME ที่ผ่านการปิดบังข้อมูลส่วนบุคคล"
-                    className="upload-preview"
-                    draggable={false}
-                    style={{ display: 'block', maxHeight: 225 }}
-                  />
+                  {showRawPreview || redactedImageDataUrl ? (
+                    <img
+                      src={showRawPreview ? rawImageDataUrl : redactedImageDataUrl}
+                      alt={
+                        showRawPreview
+                          ? 'ภาพใบส่งของต้นฉบับบนเครื่องลูกค้า'
+                          : 'ตัวอย่างใบส่งของ SME ที่ผ่านการปิดบังข้อมูลส่วนบุคคล'
+                      }
+                      className="upload-preview"
+                      draggable={false}
+                      style={{ display: 'block', maxHeight: 225 }}
+                    />
+                  ) : (
+                    <div
+                      className="upload-preview"
+                      style={{
+                        width: 320,
+                        maxWidth: '100%',
+                        height: 180,
+                        background: '#0b1913',
+                        color: imageStatus === 'error' ? '#fca5a5' : '#6ee7b7',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: 16,
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {imageStatus === 'error'
+                        ? 'Visual Redaction ล้มเหลว — ซ่อนภาพและบล็อกการส่งออก Cloud (Fail-Closed)'
+                        : 'กำลังปิดบัง PII + ลบ EXIF บน Canvas...'}
+                    </div>
+                  )}
                   {dragBox && (
                     <div
                       style={{
@@ -479,72 +513,62 @@ export default function OrderInputPanel({
         <div className="fleet-config">
           <div className="input-field">
             <label htmlFor="cfg-weight">น้ำหนักบรรทุกสูงสุด (กก./คัน)</label>
-            <input
+            <NumericInput
               id="cfg-weight"
-              type="number"
-              min="200"
-              max="20000"
+              min={200}
+              max={20000}
               step="50"
+              fallback={1000}
+              integer
               className="input-control mono"
               value={fleetConfig.maxWeightKg}
-              onChange={(e) =>
-                onChangeFleetConfig({
-                  ...fleetConfig,
-                  maxWeightKg: Math.round(clampFinite(e.target.value, 200, 20000, 1000)),
-                })
+              onCommit={(maxWeightKg) =>
+                onChangeFleetConfig({ ...fleetConfig, maxWeightKg })
               }
             />
           </div>
           <div className="input-field">
             <label htmlFor="cfg-trucks">รถที่ใช้ปกติก่อนจัดสาย (คัน)</label>
-            <input
+            <NumericInput
               id="cfg-trucks"
-              type="number"
-              min="1"
-              max="50"
+              min={1}
+              max={50}
+              fallback={3}
+              integer
               className="input-control mono"
               value={fleetConfig.truckCount}
-              onChange={(e) =>
-                onChangeFleetConfig({
-                  ...fleetConfig,
-                  truckCount: Math.round(clampFinite(e.target.value, 1, 50, 3)),
-                })
+              onCommit={(truckCount) =>
+                onChangeFleetConfig({ ...fleetConfig, truckCount })
               }
             />
           </div>
           <div className="input-field">
             <label htmlFor="cfg-kml">อัตราสิ้นเปลือง (กม./ลิตร)</label>
-            <input
+            <NumericInput
               id="cfg-kml"
-              type="number"
-              min="2"
-              max="30"
+              min={2}
+              max={30}
               step="0.5"
+              fallback={9}
               className="input-control mono"
               value={fleetConfig.fuelKmPerLiter}
-              onChange={(e) =>
-                onChangeFleetConfig({
-                  ...fleetConfig,
-                  fuelKmPerLiter: clampFinite(e.target.value, 2, 30, 9),
-                })
+              onCommit={(fuelKmPerLiter) =>
+                onChangeFleetConfig({ ...fleetConfig, fuelKmPerLiter })
               }
             />
           </div>
           <div className="input-field">
             <label htmlFor="cfg-diesel">ราคาน้ำมันดีเซล (บาท/ลิตร)</label>
-            <input
+            <NumericInput
               id="cfg-diesel"
-              type="number"
-              min="10"
-              max="100"
+              min={10}
+              max={100}
               step="0.5"
+              fallback={33}
               className="input-control mono"
               value={fleetConfig.dieselPricePerLiter}
-              onChange={(e) =>
-                onChangeFleetConfig({
-                  ...fleetConfig,
-                  dieselPricePerLiter: clampFinite(e.target.value, 10, 100, 33),
-                })
+              onCommit={(dieselPricePerLiter) =>
+                onChangeFleetConfig({ ...fleetConfig, dieselPricePerLiter })
               }
             />
           </div>

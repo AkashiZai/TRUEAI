@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Check, MapPin, Play, Plus, Trash2 } from 'lucide-react';
 import { matchBangkokLocation } from '../data/bangkokLocations';
-import { clampFinite, sanitizePlainText } from '../engine/securityUtils';
+import { sanitizePlainText } from '../engine/securityUtils';
+import NumericInput from './NumericInput';
 
 export default function OrderReviewTable({
   orders,
@@ -92,18 +93,15 @@ export default function OrderReviewTable({
               </div>
 
               <div className="order-controls">
-                <input
-                  type="number"
-                  min="5"
-                  max="5000"
+                <NumericInput
+                  min={5}
+                  max={5000}
+                  fallback={50}
+                  integer
                   aria-label={`น้ำหนัก ${order.customerName}`}
                   className="order-mini-input mono"
                   value={order.weightKg}
-                  onChange={(e) =>
-                    onUpdateOrder(order.id, {
-                      weightKg: Math.round(clampFinite(e.target.value, 5, 5000, 50)),
-                    })
-                  }
+                  onCommit={(weightKg) => onUpdateOrder(order.id, { weightKg })}
                   title="น้ำหนัก (กก.)"
                 />
                 <input

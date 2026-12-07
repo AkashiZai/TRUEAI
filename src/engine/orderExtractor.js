@@ -1,5 +1,5 @@
 import { matchBangkokLocation } from '../data/bangkokLocations.js';
-import { maskPII, unmaskString } from './piiMasker.js';
+import { maskPII, normalizeThaiDigits, unmaskString } from './piiMasker.js';
 import {
   ALLOWED_GEMINI_MODELS,
   clampFinite,
@@ -501,13 +501,15 @@ export function parseOrdersOffline(rawText = '', piiContext = [], isImageFallbac
 }
 
 function extractLocalPhone(line) {
-  const m = line.match(
+  const norm = normalizeThaiDigits(line);
+  const m = norm.match(
     /(?<!\d)(?:\+?66[-.\s]?[2-9]|\(0[2-9]\)|0[2-9])(?:[-.\s]?\d){7,8}(?!\d)/
   );
   return m ? m[0] : '-';
 }
 
-function extractThaiWeight(text) {
+function extractThaiWeight(rawText) {
+  const text = normalizeThaiDigits(rawText);
   const vagueFlag = /(ประมาณ|~|ราว|เหมือนเดิม|เช็กน้ำหนัก|ชุดใหญ่)/.test(text);
 
   // Bounded digit quantifiers prevent polynomial ReDoS on long digit runs
@@ -541,7 +543,9 @@ function extractThaiWeight(text) {
   };
 }
 
-function extractThaiTimeWindow(text) {
+function extractThaiTimeWindow(rawText) {
+  const text = normalizeThaiDigits(rawText);
+
   const rangeMatch = text.match(/(\d{1,2})[:.](\d{2})\s*(?:[-–]|ถึง)+\s*(\d{1,2})[:.](\d{2})/);
   if (rangeMatch) {
     const s = sanitizeTime(`${rangeMatch[1]}:${rangeMatch[2]}`, null);
@@ -561,9 +565,32 @@ function extractThaiTimeWindow(text) {
     }
   }
 
-  const beforeHour = text.match(/ก่อน\s*(\d{1,2})\s*โมง/);
+  // Thai afternoon phrases: "ก่อนบ่ายโมง", "ก่อนบ่าย 2", "ก่อนบ่าย 2:30", "ก่อนบ่าย 3 โมง"
+  if (/ก่อน\s*บ่าย\s*โมง/.test(text)) {
+    return { timeStart: '08:00', timeEnd: '13:00', timeExplicit: true };
+  }
+  const beforeAfternoon = text.match(/ก่อน\s*บ่าย\s*([1-6])(?:[:.](\d{2}))?(?:\s*โมง)?/);
+  if (beforeAfternoon) {
+    const h = parseInt(beforeAfternoon[1], 10) + 12;
+    const min = beforeAfternoon[2] || '00';
+    const e = sanitizeTime(`${h}:${min}`, null);
+    if (e) {
+      const pair = normalizeTimePair('08:00', e);
+      return { ...pair, timeExplicit: true };
+    }
+  }
+
+  // Thai clock hour phrases: "ก่อน 10 โมง", "ก่อน 5 โมงเย็น", "ก่อน 6 โมงเช้า"
+  const beforeHour = text.match(/ก่อน\s*(\d{1,2})\s*โมง(?:\s*(เช้า|เย็น))?/);
   if (beforeHour) {
-    const e = sanitizeTime(`${beforeHour[1]}:00`, null);
+    let h = parseInt(beforeHour[1], 10);
+    const period = beforeHour[2] || '';
+    if (period === 'เย็น' && h >= 1 && h <= 7) {
+      h += 12;
+    } else if (!period && h >= 1 && h <= 6) {
+      h += 12;
+    }
+    const e = sanitizeTime(`${h}:00`, null);
     if (e) {
       const pair = normalizeTimePair('08:00', e);
       return { ...pair, timeExplicit: true };
@@ -585,7 +612,7 @@ function extractThaiTimeWindow(text) {
 
 function extractCustomerName(line, idx) {
   const cleaned = line
-    .replace(/โทร\s*[\d+().-]{5,20}/g, '')
+    .replace(/โทร\.?[ \t]{0,2}[\d+().-]{1,6}(?:[ \t.-]{0,2}\d{1,4}){1,4}/g, '')
     .replace(/ติดต่อ\S{0,40}/g, '')
     .trim();
 

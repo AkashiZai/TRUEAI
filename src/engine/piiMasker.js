@@ -84,12 +84,26 @@ const NON_SURNAME_PREFIXES = [
   'โซดา',
   'เครื่องดื่ม',
   'วัตถุดิบ',
+  'ครับ',
+  'ค่ะ',
+  'คะ',
+  'จ้า',
+  'จ๊ะ',
+  'นะ',
+  'นะครับ',
+  'นะคะ',
+  'มาก',
+  'ค่า',
+  'คร้าบ',
 ];
+
+const NON_HONORIFIC_BEFORE_KHUN = ['ขอบ', 'บุญ', 'พระ', 'แม่', 'พ่อ', 'ทูน', 'การ'];
+const NON_HONORIFIC_BEFORE_NAI = ['เจ้า', 'ผู้', 'ท่าน'];
 
 const STRAY_TOKEN_RE = /\[(?:PII:[a-f0-9]+:)?(?:PHONE|CONTACT|PERSON|ID|BANK)_\d{1,4}(?:#[a-f0-9]+)?\]/gi;
 
-function normalizeThaiDigits(str) {
-  return str.replace(/[๐-๙]/g, (ch) => THAI_DIGIT_MAP[ch] || ch);
+export function normalizeThaiDigits(str) {
+  return typeof str === 'string' ? str.replace(/[๐-๙]/g, (ch) => THAI_DIGIT_MAP[ch] || ch) : '';
 }
 
 const HONORIFIC_WORDS = new Set(['คุณ', 'นาย', 'นาง', 'นางสาว', 'น.ส.', 'ดร.', 'khun', 'mr', 'mrs', 'ms']);
@@ -174,7 +188,7 @@ export function maskPII(rawInput = '') {
       spans.push({ start: m.index, end: m.index + m[0].length, type: 'BANK' });
     }
     const bankPrefixedRe =
-      /(?:บช\.?(?:ออมทรัพย์|กระแสรายวัน)?|บัญชี(?:ออมทรัพย์|กระแสรายวัน)?|พร้อมเพย์|promptpay|กสิกรไทย|กสิกร|กรุงไทย|ไทยพาณิชย์|กรุงเทพ|กรุงศรี|ttb|scb|kbank|bbl)[ \t]{0,3}(?:[:：-][ \t]{0,3})?(\d(?:[-.\s]?\d){9,12})(?!\d)/gi;
+      /(?:บช\.?(?:ออมทรัพย์|กระแสรายวัน)?|บัญชี(?:ออมทรัพย์|กระแสรายวัน)?|พร้อมเพย์|promptpay|กสิกรไทย|กสิกร|กรุงไทย|ไทยพาณิชย์|(?:ธนาคาร|ธ\.?)[ \t]{0,2}กรุงเทพ|กรุงศรี|ttb|scb|kbank|bbl)[ \t]{0,3}(?:[:：-][ \t]{0,3})?(\d(?:[-.\s]?\d){9,12})(?!\d)/gi;
     for (const m of digitNorm.matchAll(bankPrefixedRe)) {
       const digits = m[1].replace(/\D/g, '');
       if (digits.length >= 10 && digits.length <= 13) {
@@ -223,6 +237,13 @@ export function maskPII(rawInput = '') {
     const personRe =
       /(?:คุณ|นาย|นางสาว|นาง|น\.ส\.|ดร\.|\bKhun\b|\bMr\.?|\bMrs\.?|\bMs\.?)[ \t]{0,2}([ก-๙a-zA-Z]{2,35})(?:[ \t]+(?!(?:คุณ|นาย|นางสาว|นาง|น\.ส\.|ดร\.|khun\b|mr\.?\b|mrs\.?\b|ms\.?\b))([ก-๙a-zA-Z]{2,35}))?/gi;
     for (const m of line.matchAll(personRe)) {
+      const preceding = line.slice(Math.max(0, m.index - 4), m.index);
+      if (m[0].startsWith('คุณ') && NON_HONORIFIC_BEFORE_KHUN.some((p) => preceding.endsWith(p))) {
+        continue;
+      }
+      if (m[0].startsWith('นาย') && NON_HONORIFIC_BEFORE_NAI.some((p) => preceding.endsWith(p))) {
+        continue;
+      }
       const firstName = m[1];
       const maybeSurname = m[2];
       if (isOrderOrAreaKeyword(firstName)) continue;
